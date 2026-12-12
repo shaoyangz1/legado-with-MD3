@@ -71,6 +71,7 @@ import io.legado.app.help.readaloud.playback.CloudTtsEmotionMapper
 import io.legado.app.help.readaloud.playback.CloudTtsRoleInstructionMapper
 import io.legado.app.help.readaloud.playback.HttpTtsAudioSynthesizer
 import io.legado.app.help.readaloud.playback.HttpTtsEmotionMapper
+import io.legado.app.help.readaloud.playback.PlaybackSpeedLimits
 import io.legado.app.help.readaloud.playback.ReadAloudAudioStore
 import io.legado.app.help.readaloud.playback.SystemTtsFileSynthesizer
 import io.legado.app.help.readaloud.playback.httpTtsAudioCacheSourceKey
@@ -135,9 +136,12 @@ class HttpReadAloudService : BaseReadAloudService(),
     /**
      * 全局语速倍率, 由设置里的朗读语速换算而来, 在播放端 (ExoPlayer) 变速,
      * 对所有来源的音频 (http/系统/云端合成) 统一生效。
+     *
+     * ExoPlayer 的默认音频链路在 DefaultAudioSink.setPlaybackParameters() 里把倍率夹到
+     * 8.0×；这里先按同一上限收敛，保证进度估算与 UI 显示的倍率一致。
      */
     private val globalPlaybackSpeed: Float
-        get() = (speechRatePlay + 5) / 10f
+        get() = ((speechRatePlay + 5) / 10f).coerceAtMost(PlaybackSpeedLimits.EXOPLAYER_MAX)
 
     /**
      * 源级合成语速倍率, 仅当源接口支持语速参数 ({{speakSpeed}}) 时影响返回的音频。
@@ -213,9 +217,13 @@ class HttpReadAloudService : BaseReadAloudService(),
         }
     }
 
-    /** 某一句应该有的播放参数：这一句的音高/语速 × 全局语速。 */
+    /** 某一句应该有的播放参数：这一句的音高/语速 × 全局语速，最终再按 ExoPlayer 链路封顶。 */
     private fun playbackParametersFor(index: Int) =
-        VoiceEffectAudio.parameters(cueEffect(index), globalPlaybackSpeed)
+        VoiceEffectAudio.parameters(
+            cueEffect(index),
+            globalPlaybackSpeed,
+            PlaybackSpeedLimits.EXOPLAYER_MAX,
+        )
 
     /**
      * 换句时把这一句的音高/语速设到播放器上。
@@ -1616,14 +1624,14 @@ class HttpReadAloudService : BaseReadAloudService(),
 
     private fun hasFileSynthesisCue(): Boolean {
         val default = ReadAloud.httpTTS ?: return false
+        if (playbackQueue.isEmpty) {
+            return needsFileSynthesis(listOf(voiceForCue(playbackQueue, 0, default).engineType))
+        }
         // play() 在主线程决定播放模式，只读取一次引擎 ID，避免每个 cue 都查整行源。
         val engineIds = appDb.httpTTSDao.getIds().mapTo(mutableSetOf()) { it.toString() }
-        return playbackQueue.cues.indices.any { index ->
-            voiceForCue(playbackQueue, index, default, engineIds).engineType in setOf(
-                ReadAloudVoice.ENGINE_SYSTEM,
-                ReadAloudVoice.ENGINE_CLOUD,
-            )
-        }
+        return needsFileSynthesis(playbackQueue.cues.indices.map { index ->
+            voiceForCue(playbackQueue, index, default, engineIds).engineType
+        })
     }
 
     /**
@@ -1773,13 +1781,6 @@ class HttpReadAloudService : BaseReadAloudService(),
         engineIds: Set<String>? = null,
     ): ReadAloudVoice {
         val cue = queue.cues.getOrNull(index)
-            ?: return ReadAloudVoice(
-                id = "runtime-http:${default.id}",
-                engineType = ReadAloudVoice.ENGINE_HTTP,
-                engineId = default.id.toString(),
-                speakerId = "",
-                displayName = default.name,
-            )
         return SpeechVoiceRouter.route(
             cue = cue,
             isExecutable = { voice ->
@@ -2227,3 +2228,7 @@ private const val AUDIO_DOWNLOAD_SENTENCE_TIMEOUT_MS = 120_000L
  * 回退到 [HttpReadAloudService.play] 完整重播，不能让朗读停死在这里。
  */
 private const val SPEAK_FILE_WAIT_MILLIS = 60_000L
+
+internal fun needsFileSynthesis(engineTypes: Iterable<String>): Boolean = engineTypes.any {
+    it == ReadAloudVoice.ENGINE_SYSTEM || it == ReadAloudVoice.ENGINE_CLOUD
+}

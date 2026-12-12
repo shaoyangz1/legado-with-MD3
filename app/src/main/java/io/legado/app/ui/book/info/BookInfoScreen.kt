@@ -86,10 +86,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -247,12 +251,15 @@ fun BookInfoScreen(
     ) {
         mutableStateOf(initiallyUsesDefaultCover)
     }
+    val uiConfig = LocalAppUiConfiguration.current
+    val isEInkTheme = uiConfig.isEInkTheme
     val backdropStyle = state.book?.let {
         resolveBookInfoBackdropStyle(
             book = it,
             usesDefaultCover = usesDefaultCover,
             defaultCoverBackground = state.bookInfoDefaultCoverBackground,
             networkCoverBackground = state.bookInfoNetworkCoverBackground,
+            isEInkMode = isEInkTheme,
         )
     }
     val bookColorTheme = rememberBookInfoColorTheme(
@@ -279,6 +286,7 @@ fun BookInfoScreen(
             entryCoverPath = entryCoverPath,
             backdropStyle = backdropStyle,
             usesDefaultCover = usesDefaultCover,
+            isEInkTheme = isEInkTheme,
             onOpenExplore = onOpenExplore,
             onOpenMagnetPlayer = onOpenMagnetPlayer,
             onNetworkCoverLoadError = { failedCoverPath ->
@@ -326,6 +334,7 @@ private fun BookInfoScreenContent(
     entryCoverPath: String?,
     backdropStyle: BookInfoBackdropStyle?,
     usesDefaultCover: Boolean,
+    isEInkTheme: Boolean,
     onNetworkCoverLoadError: (String?) -> Unit,
     onOpenExplore: (title: String, url: String) -> Unit,
     onOpenMagnetPlayer: (
@@ -963,13 +972,14 @@ private fun resolveBookInfoBackdropStyle(
     usesDefaultCover: Boolean,
     defaultCoverBackground: String,
     networkCoverBackground: String,
+    isEInkMode: Boolean,
 ): BookInfoBackdropStyle {
     val backgroundMode = if (usesDefaultCover) {
         defaultCoverBackground
     } else {
         networkCoverBackground
     }
-    return resolveBookInfoBackdropStyle(backgroundMode)
+    return resolveBookInfoBackdropStyle(backgroundMode, isEInkMode = isEInkMode)
 }
 
 /** 详情页更多菜单的稳定 ID 前缀：`book_` + `BookInfoMenuAction.name`。 */
@@ -1159,6 +1169,15 @@ private fun BookInfoOverflowAction(
                             label = stringResource(R.string.clear_cache),
                         )
                     )
+                    if (book != null && io.legado.app.help.book.supportsOrphanRecovery(book.type)
+                    ) {
+                        add(
+                            AppAction(
+                                id = "$MENU_PREFIX${BookInfoMenuAction.CacheRecovery.name}",
+                                label = stringResource(R.string.feature_orphan_recovery_book_menu),
+                            )
+                        )
+                    }
                     add(
                         AppAction(
                             id = "$MENU_PREFIX${BookInfoMenuAction.ShowLog.name}",
@@ -1245,22 +1264,32 @@ private fun BookInfoBackdrop(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0f to Color.Transparent,
-                            0.20f to if (style.applySeedOverlay) {
-                                seedOverlay.copy(alpha = 0.10f)
-                            } else {
-                                Color.Transparent
-                            },
-                            0.40f to if (style.applySeedOverlay) {
-                                seedOverlay.copy(alpha = 0.18f)
-                            } else {
-                                LegadoTheme.colorScheme.surface.copy(alpha = 0.35f)
-                            },
-                            0.60f to LegadoTheme.colorScheme.surface.copy(alpha = 0.85f),
-                            0.80f to LegadoTheme.colorScheme.surface,
-                            1f to LegadoTheme.colorScheme.surface,
-                        )
+                        colorStops = if (style.washoutCover) {
+                            arrayOf(
+                                0f to Color.Transparent,
+                                0.30f to LegadoTheme.colorScheme.surface.copy(alpha = 0.25f),
+                                0.48f to LegadoTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                0.58f to LegadoTheme.colorScheme.surface,
+                                1f to LegadoTheme.colorScheme.surface,
+                            )
+                        } else {
+                            arrayOf(
+                                0f to Color.Transparent,
+                                0.20f to if (style.applySeedOverlay) {
+                                    seedOverlay.copy(alpha = 0.10f)
+                                } else {
+                                    Color.Transparent
+                                },
+                                0.40f to if (style.applySeedOverlay) {
+                                    seedOverlay.copy(alpha = 0.18f)
+                                } else {
+                                    LegadoTheme.colorScheme.surface.copy(alpha = 0.35f)
+                                },
+                                0.60f to LegadoTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                0.80f to LegadoTheme.colorScheme.surface,
+                                1f to LegadoTheme.colorScheme.surface,
+                            )
+                        }
                     )
                 )
         )

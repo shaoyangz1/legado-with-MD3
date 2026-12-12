@@ -33,6 +33,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -113,8 +114,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
+import io.legado.app.core.ui.bookshelf.BookshelfHeader
+import io.legado.app.core.ui.bookshelf.BookshelfHeaderBook
+import io.legado.app.core.ui.bookshelf.diagonalBookshelfHeaderHeight
+import io.legado.app.core.ui.bookshelf.dimensionalBookshelfHeight
+import io.legado.app.core.ui.bookshelf.rememberDiagonalHeaderViewportHeight
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.domain.model.PrivateUnlockTarget
+import io.legado.app.domain.model.settings.BookshelfHeaderStyle
 import io.legado.app.help.security.BiometricUnlockLauncher
 import io.legado.app.ui.book.group.GroupEditSheet
 import io.legado.app.ui.book.info.GroupSelectSheet
@@ -131,6 +138,7 @@ import io.legado.app.ui.theme.adaptiveContentPaddingBookshelf
 import io.legado.app.ui.theme.adaptiveContentPaddingBookshelfCoverGrid
 import io.legado.app.ui.theme.adaptiveHorizontalPadding
 import io.legado.app.ui.theme.bookshelfCoverGridSidePadding
+import io.legado.app.ui.theme.extendIntoHorizontalPadding
 import io.legado.app.ui.widget.components.ActionItem
 import io.legado.app.ui.widget.components.AppPullToRefresh
 import io.legado.app.ui.widget.components.AppScaffold
@@ -428,6 +436,16 @@ fun BookshelfScreen(
         key(group.groupId) {
             groupGridStates[group.groupId] = rememberLazyGridState()
         }
+    }
+    var revealHeaderForGroup by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(revealHeaderForGroup, uiState.settings.headerStyle) {
+        val groupId = revealHeaderForGroup ?: return@LaunchedEffect
+        if (uiState.settings.headerStyle == BookshelfHeaderStyle.Hidden) return@LaunchedEffect
+        val grid = groupGridStates[groupId]
+        if (grid != null && grid.firstVisibleItemIndex <= 1 && grid.firstVisibleItemScrollOffset == 0) {
+            grid.requestScrollToItem(0)
+        }
+        revealHeaderForGroup = null
     }
     val latestGroups by rememberUpdatedState(uiState.groups)
     val latestSelectedGroupId by rememberUpdatedState(uiState.selectedGroupId)
@@ -859,7 +877,14 @@ fun BookshelfScreen(
         }
         val pullToRefreshEnabled = (currentGroup?.enableRefresh ?: true) && !isEditMode
 
-        Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val pagePadding = adaptiveContentPaddingBookshelfCoverGrid(
+                top = paddingValues.calculateTopPadding(),
+                bottom = bookshelfPageBottomPadding(uiState.useRaisedBottomInset, bottomOverlayPadding),
+            )
+            val diagonalViewportHeight = rememberDiagonalHeaderViewportHeight(
+                maxHeight - pagePadding.calculateTopPadding(),
+            ) - pagePadding.calculateBottomPadding()
             AppPullToRefresh(
                 isRefreshing = uiState.isRefreshing,
                 onRefresh = { onIntent(BookshelfIntent.RefreshBooks(uiState.items)) },
@@ -1019,6 +1044,7 @@ fun BookshelfScreen(
                                 gridState = standaloneSearchGridState,
                                 paddingValues = paddingValues,
                                 bottomOverlayPadding = bottomOverlayPadding,
+                                diagonalViewportHeight = diagonalViewportHeight,
                                 books = uiState.items,
                                 uiState = uiState,
                                 selectedBookUrls = selectedBookUrls,
@@ -1099,6 +1125,7 @@ fun BookshelfScreen(
                                             gridState = groupGridStates.getValue(group.groupId),
                                             paddingValues = paddingValues,
                                             bottomOverlayPadding = bottomOverlayPadding,
+                                            diagonalViewportHeight = diagonalViewportHeight,
                                             books = books,
                                             uiState = uiState,
                                             selectedBookUrls = selectedBookUrls,
@@ -1265,6 +1292,16 @@ fun BookshelfScreen(
         selectedBookUrls = selectedBookUrls,
         importLauncher = importLauncher,
         exportLauncher = exportLauncher,
+        onHeaderStyleChange = { style ->
+            val groupId = uiState.selectedGroupId
+            val grid = groupGridStates[groupId]
+            revealHeaderForGroup = groupId.takeIf {
+                style != BookshelfHeaderStyle.Hidden &&
+                    uiState.settings.headerStyle == BookshelfHeaderStyle.Hidden &&
+                    grid?.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0
+            }
+            onIntent(BookshelfIntent.UpdateSetting { it.copy(headerStyle = style) })
+        },
         clearSelection = clearSelection
     )
 }
@@ -1498,12 +1535,14 @@ private fun BookshelfOverlays(
     selectedBookUrls: Set<String>,
     importLauncher: ManagedActivityResultLauncher<Array<String>, Uri?>,
     exportLauncher: ManagedActivityResultLauncher<String, Uri?>,
+    onHeaderStyleChange: (BookshelfHeaderStyle) -> Unit,
     clearSelection: () -> Unit
 ) {
     BookshelfConfigSheet(
         show = activeOverlay == BookshelfOverlay.ConfigSheet,
         settings = uiState.settings,
         onUpdate = { onIntent(BookshelfIntent.UpdateSetting(it)) },
+        onHeaderStyleChange = onHeaderStyleChange,
         enableCustomTagColors = uiState.enableCustomTagColors,
         customTagColors = uiState.customTagColors,
         themeColor = uiState.themeColor,
@@ -1801,6 +1840,7 @@ fun BookshelfPage(
     gridState: LazyGridState,
     paddingValues: PaddingValues,
     bottomOverlayPadding: Dp,
+    diagonalViewportHeight: Dp,
     books: ImmutableList<BookUiItem>,
     uiState: BookshelfUiState,
     selectedBookUrls: ImmutableSet<String>,
@@ -1901,6 +1941,43 @@ fun BookshelfPage(
     // 折叠只在非编辑、非搜索态生效：编辑态要保住「网格索引 == 书索引」供拖拽重排，
     // 搜索态要能直接看到命中的那一卷，不能被收纳夹吞掉。
     val collapseSeries = !uiState.isEditMode && !uiState.isSearch
+    val headerStyle = uiState.settings.headerStyle
+    val leadingContent: (@Composable (Dp) -> Unit)? =
+        if (headerStyle != BookshelfHeaderStyle.Hidden && collapseSeries && !canReorderBooks) {
+            val featuredBooks = remember(books, uiState.privateAccess, uiState.privateSettings) {
+                books.asSequence()
+                    .filterNot(uiState::isBookLocked)
+                    .map { it.book }
+                    .toList()
+            }
+            val shelfBooks = remember(featuredBooks) {
+                featuredBooks.map { book ->
+                    BookshelfHeaderBook(
+                        bookUrl = book.bookUrl,
+                        title = book.name,
+                        author = book.author,
+                        cover = book.getDisplayCover(),
+                        origin = book.origin,
+                    )
+                }.toImmutableList()
+            }
+            if (shelfBooks.isEmpty()) null else {
+                { diagonalHeight ->
+                    BookshelfHeader(
+                        style = headerStyle,
+                        books = shelfBooks,
+                        diagonalHeight = diagonalHeight,
+                        onOpen = { onBookClick(featuredBooks[it], null) },
+                        onPreview = { onBookLongClick(featuredBooks[it], null) },
+                        modifier = Modifier
+                            .extendIntoHorizontalPadding(seriesEdgeInset)
+                            .padding(vertical = BookshelfLeadingVerticalPadding),
+                    )
+                }
+            }
+        } else {
+            null
+        }
     val expandedSeriesName = uiState.expandedSeriesName
     val entries = remember(
         displayBooks,
@@ -1946,7 +2023,7 @@ fun BookshelfPage(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .then(
@@ -1955,6 +2032,28 @@ fun BookshelfPage(
                 }
             )
     ) {
+        val contentPadding = adaptiveContentPaddingBookshelfCoverGrid(
+            top = paddingValues.calculateTopPadding(),
+            bottom = bookshelfPageBottomPadding(uiState.useRaisedBottomInset, bottomOverlayPadding),
+            immersive = immersiveGrid,
+        )
+        val verticalSpacing = if (isGridMode) gridSpacing else 0.dp
+        val diagonalHeight = diagonalBookshelfHeaderHeight(
+            viewportHeight = diagonalViewportHeight,
+            spacing = BookshelfLeadingVerticalPadding * 2 + verticalSpacing,
+        )
+        val leadingItemHeight = if (showFastScroll && leadingContent != null) {
+            val shelfHeight = if (headerStyle == BookshelfHeaderStyle.Diagonal) {
+                diagonalHeight
+            } else {
+                dimensionalBookshelfHeight(maxWidth)
+            }
+            with(LocalDensity.current) {
+                (shelfHeight.roundToPx() + 2 * BookshelfLeadingVerticalPadding.roundToPx()).toDp()
+            }
+        } else {
+            null
+        }
         FastScrollLazyVerticalGrid(
             columns = gridCells,
             state = gridState,
@@ -1970,19 +2069,20 @@ fun BookshelfPage(
                         if (this != null) Modifier.skipToLookaheadSize() else Modifier
                     }
                 ),
-            contentPadding = adaptiveContentPaddingBookshelfCoverGrid(
-                top = paddingValues.calculateTopPadding(),
-                bottom = (if (uiState.useRaisedBottomInset) 120.dp else 8.dp)
-                    .coerceAtLeast(bottomOverlayPadding),
-                immersive = immersiveGrid,
-            ),
+            contentPadding = contentPadding,
             // 列表模式同样支持每行多本：卡片宽度被切分后，相邻卡片的边框会贴成一条线，
             // 所以水平方向也要留间距，取与网格一致的间距（垂直方向由卡片自身 4dp 内边距提供）。
             // 沉浸网格下卡片不再留内边距，间距收窄到 1dp 就是封面之间唯一的间隙。
-            verticalArrangement = Arrangement.spacedBy(if (isGridMode) gridSpacing else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(verticalSpacing),
             horizontalArrangement = Arrangement.spacedBy(gridSpacing),
-            showFastScroll = showFastScroll
+            showFastScroll = showFastScroll,
+            leadingItemHeight = leadingItemHeight,
         ) {
+            if (leadingContent != null) {
+                item(key = BookshelfLeadingItemKey, span = { GridItemSpan(maxLineSpan) }) {
+                    leadingContent(diagonalHeight)
+                }
+            }
             itemsIndexed(
                 items = entries,
                 key = { _, entry -> entry.key },
@@ -2201,3 +2301,9 @@ fun BookshelfPage(
         }
     }
 }
+
+private const val BookshelfLeadingItemKey = "bookshelf:leading"
+private val BookshelfLeadingVerticalPadding = 8.dp
+
+private fun bookshelfPageBottomPadding(useRaisedBottomInset: Boolean, overlayPadding: Dp): Dp =
+    (if (useRaisedBottomInset) 120.dp else 8.dp).coerceAtLeast(overlayPadding)

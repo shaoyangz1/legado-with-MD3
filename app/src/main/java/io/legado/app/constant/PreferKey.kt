@@ -376,6 +376,8 @@ object PreferKey {
     const val bookshelfTitleCenter = "bookshelfTitleCenter"
     const val bookshelfTitleMaxLines = "bookshelfTitleMaxLines"
     const val bookshelfCoverShadow = "bookshelfCoverShadow"
+    const val bookshelfDimensionalShelf = "bookshelfDimensionalShelf"
+    const val bookshelfHeaderStyle = "bookshelfHeaderStyle"
     const val bookshelfSearchActionDirectToSearch = "bookshelfSearchActionDirectToSearch"
     const val bookshelfCardColor = "bookshelfCardColor"
     const val bookshelfCardColorDark = "bookshelfCardColorDark"
@@ -403,6 +405,7 @@ object PreferKey {
     const val navigationAnimationStyle = "navigationAnimationStyle"
     const val textAnimationLevel = "textAnimationLevel"
     const val readerSharedElementEnabled = "readerSharedElementEnabled"
+    const val eInkGlobalMode = "eInkGlobalMode"
     const val readRecordDisplayMode = "readRecordDisplayMode"
     const val replaceSortMode = "desc"
     const val readBarStyle = "readBarStyle"
@@ -518,7 +521,6 @@ object PreferKey {
 
     // Lab
     const val labEnabled = "labEnabled"
-    const val labEInkDisplay = "labEInkDisplay"
     const val labEyeProtection = "labEyeProtection"
 
     // Eye Protection

@@ -341,6 +341,8 @@ data class ReadBookUiState(
     val readAloudStreamAudio: Boolean = false,
     val readAloudTtsFollowSys: Boolean = false,
     val readAloudTtsSpeechRate: Int = 10,
+    /** 当前朗读链路的最终播放倍率上限；系统 TTS 8.5×，HTTP/ExoPlayer 8.0×。 */
+    val readAloudMaxPlaybackSpeed: Float = 8.5f,
     val readAloudTtsTimer: Int = 0,
     /** 分钟定时到点后读完本章再停；只对分钟模式有意义。 */
     val readAloudFinishCurrentChapterAfterTimer: Boolean = false,
@@ -587,6 +589,8 @@ data class ReadBookInitRequest(
     val chapterChanged: Boolean = false,
     val chapterIndex: Int = -1,
     val chapterPos: Int = -1,
+    val recoveredChapter: io.legado.app.domain.model.RecoveryTarget? = null,
+    val recoveredDigest: String? = null,
 )
 
 /**
@@ -646,8 +650,8 @@ sealed interface ReadBookIntent {
     data class SetShowingSearchResult(val value: Boolean) : ReadBookIntent
     data class NavigateSearchResultByOffset(val offset: Int) : ReadBookIntent
     data class NavigateToSearchResult(val result: SearchResult, val index: Int) : ReadBookIntent
-    data object RestoreLastBookProgress : ReadBookIntent
-    data object KeepCurrentBookProgress : ReadBookIntent
+    data class RestoreLastBookProgress(val fromCapsule: Boolean = false) : ReadBookIntent
+    data class KeepCurrentBookProgress(val fromCapsule: Boolean = false) : ReadBookIntent
 
     // Read aloud
     data object ToggleReadAloud : ReadBookIntent
@@ -682,7 +686,11 @@ sealed interface ReadBookIntent {
     data class AddSourceAsNewBook(val book: Book, val toc: List<BookChapter>) : ReadBookIntent
 
     // Activity result intents
-    data class OpenChapterResult(val index: Int, val chapterPos: Int) : ReadBookIntent
+    data class OpenChapterResult(
+        val index: Int,
+        val chapterPos: Int,
+        val fromInternalLink: Boolean = false,
+    ) : ReadBookIntent
     data class SourceEditResult(val sourceUrl: String) : ReadBookIntent
     data class SourceEditHandled(val sourceUrl: String) : ReadBookIntent
     data object ReplaceRuleResult : ReadBookIntent

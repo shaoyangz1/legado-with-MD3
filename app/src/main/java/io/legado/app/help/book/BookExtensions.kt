@@ -19,6 +19,7 @@ import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.HighlightTagRule
 import io.legado.app.data.entities.TagGroupRule
+import io.legado.app.domain.model.LocalBookMetricInvalidation
 import io.legado.app.domain.gateway.BookExportSettingsGateway
 import io.legado.app.domain.gateway.ImportBookSettingsGateway
 import io.legado.app.domain.gateway.OtherSettingsGateway
@@ -108,6 +109,11 @@ val Book.isMarkdown: Boolean
 
 val Book.isOnLineTxt: Boolean
     get() = !isLocal && isType(BookType.text)
+
+internal fun supportsOrphanRecovery(type: Int): Boolean =
+    type and BookType.allBookTypeLocal == BookType.text
+
+internal val Book.supportsOrphanRecovery: Boolean get() = supportsOrphanRecovery(type)
 
 val Book.isWebFile: Boolean
     get() = isType(BookType.webFile)
@@ -269,6 +275,9 @@ fun Book.getLocalUri(directory: Boolean = false): Uri {
                         this.latestChapterTime = 0
                     }
                 }
+                if (oldBook.bookUrl != newBookUrl) {
+                    LocalBookMetricInvalidation.notifyChanged(newBookUrl)
+                }
                 localUriCache[newBookUrl] = readableUri
                 return readableUri
             }
@@ -305,6 +314,9 @@ fun Book.getLocalUri(directory: Boolean = false): Uri {
                     this.bookUrl = newBookUrl
                     this.latestChapterTime = 0
                 }
+            }
+            if (oldBook.bookUrl != newBookUrl) {
+                LocalBookMetricInvalidation.notifyChanged(newBookUrl)
             }
             localUriCache[newBookUrl] = readableUri
             return readableUri
