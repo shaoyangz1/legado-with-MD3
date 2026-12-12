@@ -132,6 +132,8 @@ fun BookCoverImage(
     requestBuilder: ImageRequest.Builder.() -> Unit = {},
     onImageAspectRatio: ((Float) -> Unit)? = null,
     onImageSize: ((Int, Int) -> Unit)? = null,
+    onImageLoaded: ((Image) -> Unit)? = null,
+    builtInFallback: (@Composable BoxScope.() -> Unit)? = null,
     placeholderCoverPath: String? = null,
     placeholderCoverMemoryKey: String? = null,
     transitionDurationMillis: Int = 200,
@@ -256,12 +258,14 @@ fun BookCoverImage(
                 }
                 isOnlineCoverLoaded = true
                 onlineCoverLoadFailed = false
+                onImageLoaded?.invoke(image)
                 onSuccess?.invoke()
                 onLoadFinish?.invoke()
             }
             val onFailed: () -> Unit = {
                 isOnlineCoverLoaded = false
                 onlineCoverLoadFailed = true
+                loadedDefaultImage?.let { onImageLoaded?.invoke(it) }
                 onError?.invoke()
                 onLoadFinish?.invoke()
             }
@@ -342,6 +346,9 @@ fun CoilBookCover(
     leftBottomText: String? = null,
     onImageAspectRatio: ((Float) -> Unit)? = null,
     onImageSize: ((Int, Int) -> Unit)? = null,
+    coverShadow: Shadow? = null,
+    onImageLoaded: ((Image) -> Unit)? = null,
+    builtInFallback: (@Composable BoxScope.() -> Unit)? = null,
     placeholderCoverPath: String? = null,
 ) {
     val coverSettings = LocalAppUiConfiguration.current.cover
@@ -452,6 +459,7 @@ fun CoilBookCover(
             showLoadingPlaceholder = showLoadingPlaceholder,
             onImageAspectRatio = onImageAspectRatio,
             onImageSize = onImageSize,
+            onImageLoaded = onImageLoaded,
             onSuccess = {
                 isOnlineCoverLoaded = true
                 onlineCoverLoadFailed = false
